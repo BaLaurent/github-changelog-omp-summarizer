@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 #
-# changelog-summary.sh — Résume les release notes GitHub entre deux versions.
+# changelog-summary.sh — Summarize GitHub release notes between two versions.
 #
-# Extrait les GitHub Releases d'un dépôt comprises entre deux tags, concatène
-# leurs notes en Markdown, puis les envoie à `omp` (mode print) pour produire
-# un résumé structuré. S'appuie sur `gh`, `jq` et `omp`.
+# Extracts a repo's GitHub Releases between two tags, concatenates their
+# notes in Markdown, then sends them to `omp` (print mode) to produce a
+# structured summary. Relies on `gh`, `jq`, and `omp`.
 
 set -euo pipefail
 
-# --- §1. Vérification des dépendances ---------------------------------------
+# --- §1. Dependency check ----------------------------------------------------
 for tool in gh jq omp; do
   if ! command -v "$tool" >/dev/null 2>&1; then
-    echo "erreur: '$tool' introuvable dans le PATH" >&2
+    echo "error: '$tool' not found in PATH" >&2
     exit 127
   fi
 done
 
-# --- §2. Valeurs par défaut + usage -----------------------------------------
-LANG_OUT="français"
+# --- §2. Defaults + usage ----------------------------------------------------
+LANG_OUT="english"
 MODEL=""
 LIMIT=1000
 OUTPUT=""
@@ -29,23 +29,23 @@ OPEN=false
 usage() {
   cat <<'EOF'
 Usage: changelog-summary.sh [options] <repo> <from> <to>
-  <repo>   owner/repo ou URL GitHub complète
-  <from>   tag de version (borne)
-  <to>     tag de version (borne)
+  <repo>   owner/repo or full GitHub URL
+  <from>   version tag (bound)
+  <to>     version tag (bound)
 Options:
-  --lang <langue>      Langue du résumé (défaut: français)
-  --model <id>         Modèle omp à utiliser (défaut: modèle omp par défaut)
-  --limit <n>          Nombre max de releases listées (défaut: 1000)
-  -o, --output <file>  Écrire le résumé dans un fichier (défaut: stdout)
-  --notes-only         Afficher les notes brutes concaténées sans appeler omp
-  --inclusive          Inclure aussi la borne la plus ancienne
-  --no-prereleases     Exclure les prereleases (incluses par défaut)
-  --open               Ouvrir le résultat dans l'app markdown par défaut (xdg-open)
-  -h, --help           Afficher cette aide
+  --lang <language>    Summary language (default: english)
+  --model <id>         omp model to use (default: omp's default model)
+  --limit <n>          Max number of releases listed (default: 1000)
+  -o, --output <file>  Write the summary to a file (default: stdout)
+  --open               Open the result in the default markdown app (xdg-open)
+  --notes-only         Print the concatenated raw notes without calling omp
+  --inclusive          Also include the older bound
+  --no-prereleases     Exclude prereleases (included by default)
+  -h, --help           Show this help
 EOF
 }
 
-# --- §3. Parsing des arguments ----------------------------------------------
+# --- §3. Argument parsing -----------------------------------------------------
 POS=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -59,13 +59,13 @@ while [[ $# -gt 0 ]]; do
     --open)          OPEN=true; shift ;;
     -h|--help)       usage; exit 0 ;;
     --)              shift; while [[ $# -gt 0 ]]; do POS+=("$1"); shift; done ;;
-    -*)              echo "erreur: option inconnue '$1'" >&2; usage >&2; exit 2 ;;
+    -*)              echo "error: unknown option '$1'" >&2; usage >&2; exit 2 ;;
     *)               POS+=("$1"); shift ;;
   esac
 done
 
 if [[ ${#POS[@]} -gt 3 ]]; then
-  echo "erreur: trop d'arguments positionnels (attendu au plus: <repo> <from> <to>)" >&2
+  echo "error: too many positional arguments (expected at most: <repo> <from> <to>)" >&2
   usage >&2
   exit 2
 fi
@@ -74,51 +74,51 @@ REPO="${POS[0]:-}"
 FROM="${POS[1]:-}"
 TO="${POS[2]:-}"
 
-# Demander interactivement tout argument positionnel manquant.
+# Interactively prompt for any missing positional argument.
 prompt_into() {
-  # $1 = nom de la variable à remplir ; $2 = libellé affiché.
+  # $1 = name of the variable to fill ; $2 = label shown to the user.
   local __var="$1" __label="$2" __ans
   printf 'changelog-summary — %s: ' "$__label" >&2
   if ! IFS= read -r __ans; then
     echo >&2
-    echo "erreur: argument '$__label' manquant (aucune saisie interactive disponible)" >&2
+    echo "error: missing argument '$__label' (no interactive input available)" >&2
     exit 2
   fi
   __ans="${__ans#"${__ans%%[![:space:]]*}"}"
   __ans="${__ans%"${__ans##*[![:space:]]}"}"
   if [[ -z "$__ans" ]]; then
-    echo "erreur: l'argument '$__label' ne peut pas être vide" >&2
+    echo "error: argument '$__label' cannot be empty" >&2
     exit 2
   fi
   printf -v "$__var" '%s' "$__ans"
 }
 
-if [[ -z "$REPO" ]]; then prompt_into REPO "dépôt (owner/repo ou URL GitHub)"; fi
-if [[ -z "$FROM" ]]; then prompt_into FROM "version de départ (from)"; fi
-if [[ -z "$TO" ]];   then prompt_into TO   "version d'arrivée (to)"; fi
+if [[ -z "$REPO" ]]; then prompt_into REPO "repo (owner/repo or GitHub URL)"; fi
+if [[ -z "$FROM" ]]; then prompt_into FROM "starting version (from)"; fi
+if [[ -z "$TO" ]];   then prompt_into TO   "ending version (to)"; fi
 
-# Rejeter FROM == TO (après normalisation du préfixe v/V).
+# Reject FROM == TO (after normalizing the v/V prefix).
 norm() { sed 's/^[vV]//' <<<"$1"; }
 if [[ "$(norm "$FROM")" == "$(norm "$TO")" ]]; then
-  echo "erreur: les deux versions sont identiques" >&2
+  echo "error: both versions are identical" >&2
   exit 1
 fi
 
-# --- §4. Lister les releases (métadonnées) ----------------------------------
+# --- §4. List releases (metadata) --------------------------------------------
 list=$(gh release list --repo "$REPO" --limit "$LIMIT" \
   --json tagName,name,publishedAt,isDraft,isPrerelease) \
-  || { echo "erreur: impossible de lister les releases de $REPO" >&2; exit 1; }
+  || { echo "error: could not list releases for $REPO" >&2; exit 1; }
 
 filtered=$(jq --argjson pre "$INCLUDE_PRE" \
   'map(select(.isDraft == false)) | if $pre then . else map(select(.isPrerelease == false)) end' \
   <<<"$list")
 
 if [[ "$(jq 'length' <<<"$filtered")" -eq 0 ]]; then
-  echo "erreur: aucune release publiée trouvée pour $REPO" >&2
+  echo "error: no published release found for $REPO" >&2
   exit 1
 fi
 
-# --- §5. Résoudre les index des deux bornes ---------------------------------
+# --- §5. Resolve the two bound indexes ---------------------------------------
 idx_from=$(jq --arg t "$FROM" \
   'def norm: sub("^[vV]";""); map(.tagName|norm) | index($t|norm)' <<<"$filtered")
 idx_to=$(jq --arg t "$TO" \
@@ -126,8 +126,8 @@ idx_to=$(jq --arg t "$TO" \
 
 report_unknown() {
   local ver="$1"
-  echo "erreur: version '$ver' introuvable parmi les releases." >&2
-  echo "Tags disponibles (15 plus récents):" >&2
+  echo "error: version '$ver' not found among releases." >&2
+  echo "Available tags (15 most recent):" >&2
   jq -r '.[0:15][].tagName' <<<"$filtered" | sed 's/^/  /' >&2
   exit 1
 }
@@ -140,8 +140,8 @@ else
   lo="$idx_to"; hi="$idx_from"
 fi
 
-# Borne récente (index bas) toujours incluse ; borne ancienne (index haut)
-# exclue par défaut, incluse avec --inclusive.
+# Newer bound (low index) is always included ; older bound (high index) is
+# excluded by default, included with --inclusive.
 if $INCLUSIVE; then
   end=$((hi + 1))
 else
@@ -152,11 +152,11 @@ mapfile -t TAGS < <(jq -r --argjson lo "$lo" --argjson end "$end" \
   '.[$lo:$end][].tagName' <<<"$filtered")
 
 if [[ ${#TAGS[@]} -eq 0 ]]; then
-  echo "erreur: aucune release entre $FROM et $TO" >&2
+  echo "error: no release between $FROM and $TO" >&2
   exit 1
 fi
 
-# --- §6. Récupérer le corps de chaque release et concaténer -----------------
+# --- §6. Fetch each release body and concatenate -----------------------------
 notes="# Release notes: ${REPO} (${TO} ← ${FROM})"$'\n'
 for tag in "${TAGS[@]}"; do
   data=$(gh release view "$tag" --repo "$REPO" --json tagName,name,publishedAt,body)
@@ -165,26 +165,26 @@ for tag in "${TAGS[@]}"; do
   body=$(jq -r '.body // ""' <<<"$data")
   notes+=$'\n'"## ${name} — ${tag} (${date})"$'\n'
   if [[ -z "${body//[$'\t\r\n ']/}" ]]; then
-    notes+=$'\n'"_(pas de notes de version)_"$'\n'
+    notes+=$'\n'"_(no release notes)_"$'\n'
   else
     notes+=$'\n'"${body}"$'\n'
   fi
 done
 
-# --- §7. Sortie brute (--notes-only) ou résumé omp --------------------------
+# --- §7. Raw output (--notes-only) or omp summary ----------------------------
 open_in_default_app() {
-  # $1 = chemin du fichier markdown à ouvrir via l'app par défaut du système.
+  # $1 = path to the markdown file to open via the system's default app.
   if ! command -v xdg-open >/dev/null 2>&1; then
-    echo "erreur: 'xdg-open' introuvable — impossible d'ouvrir le markdown" >&2
+    echo "error: 'xdg-open' not found — cannot open the markdown" >&2
     exit 127
   fi
-  echo "ouverture de '$1' dans l'application markdown par défaut…" >&2
+  echo "opening '$1' in the default markdown application…" >&2
   xdg-open "$1" >/dev/null 2>&1 &
 }
 
 emit() {
-  # $1 = contenu. Écrit dans $OUTPUT si défini, sinon stdout ; avec --open,
-  # écrit dans un fichier .md (temporaire si pas de -o) et l'ouvre.
+  # $1 = content. Writes to $OUTPUT if set, else stdout ; with --open,
+  # writes to a .md file (temporary if no -o) and opens it.
   local content="$1" target
   if [[ -n "$OUTPUT" ]]; then
     printf '%s\n' "$content" >"$OUTPUT"
@@ -206,7 +206,7 @@ if $NOTES_ONLY; then
   exit 0
 fi
 
-prompt="Tu es un rédacteur technique. Voici les notes de version (release notes) d'un projet GitHub, en Markdown, couvrant plusieurs versions. Rédige un résumé clair et structuré en ${LANG_OUT} des changements: regroupe par thème (Nouveautés, Améliorations, Corrections de bugs, Changements incompatibles/breaking), mets en avant les changements notables, reste concis, et n'invente rien qui ne figure pas dans les notes."
+prompt="You are a technical writer. Below are the release notes for a GitHub project, in Markdown, covering multiple versions. Write a clear, well-structured summary of the changes in ${LANG_OUT}: group by theme (New features, Improvements, Bug fixes, Breaking changes), highlight the notable changes, stay concise, and do not invent anything that isn't in the notes."
 
 notesfile=$(mktemp)
 trap 'rm -f "$notesfile"' EXIT

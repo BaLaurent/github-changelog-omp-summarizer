@@ -33,7 +33,7 @@ Tested on: `gh v2.92+`, `jq 1.8+`, `omp v16.2.12+`
 ./changelog-summary.sh cli/cli v2.92.0 v2.94.0
 ```
 
-Output: AI summary in French (default) of all releases from v2.93.0 (inclusive) to v2.94.0 (exclusive).
+Output: AI summary in English (default) of all releases from v2.93.0 (inclusive) to v2.94.0 (exclusive).
 
 ### Interactive Mode (no args)
 
@@ -46,20 +46,19 @@ Prompts for repo, from-version, to-version interactively.
 ## Usage
 
 ```
-Usage: changelog-summary.sh [options] <repo> <from> <to>
-  <repo>   owner/repo ou URL GitHub complète
-  <from>   tag de version (borne)
-  <to>     tag de version (borne)
+  <repo>   owner/repo or full GitHub URL
+  <from>   version tag (bound)
+  <to>     version tag (bound)
 Options:
-  --lang <langue>      Langue du résumé (défaut: français)
-  --model <id>         Modèle omp à utiliser (défaut: modèle omp par défaut)
-  --limit <n>          Nombre max de releases listées (défaut: 1000)
-  -o, --output <file>  Écrire le résumé dans un fichier (défaut: stdout)
-  --open               Ouvrir le résultat dans l'app markdown par défaut (xdg-open)
-  --notes-only         Afficher les notes brutes concaténées sans appeler omp
-  --inclusive          Inclure aussi la borne la plus ancienne
-  --no-prereleases     Exclure les prereleases (incluses par défaut)
-  -h, --help           Afficher cette aide
+  --lang <language>    Summary language (default: english)
+  --model <id>         omp model to use (default: omp's default model)
+  --limit <n>          Max number of releases listed (default: 1000)
+  -o, --output <file>  Write the summary to a file (default: stdout)
+  --open               Open the result in the default markdown app (xdg-open)
+  --notes-only         Print the concatenated raw notes without calling omp
+  --inclusive          Also include the older bound
+  --no-prereleases     Exclude prereleases (included by default)
+  -h, --help           Show this help
 ```
 
 ## Examples
@@ -118,7 +117,7 @@ A: Mirrors `git log v1..v2` semantics — "what changed since v1 up to v2".
 A: No — the script targets GitHub Releases only, not git commits. Use tags that have releases.
 
 **Q: What if a release has no body?**  
-A: Shown as `_(pas de notes de version)_` in the output; still included in the summary.
+A: Shown as `_(no release notes)_` in the output; still included in the summary.
 
 **Q: Does it handle draft releases?**  
 A: No — drafts are always excluded. Pre-releases are included by default; use `--no-prereleases` to skip them.
